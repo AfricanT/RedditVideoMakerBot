@@ -93,13 +93,15 @@ def get_subreddit_threads(POST_ID: str):
         submission = get_subreddit_undone(threads, subreddit)
 
     if submission is None:
-        return get_subreddit_threads(POST_ID)  # submission already done. rerun
+        raise RuntimeError("No eligible Reddit posts found.")
 
-    elif not submission.num_comments and settings.config["settings"]["storymode"] == "false":
+    if not submission.num_comments and settings.config["settings"]["storymode"] == "false":
         print_substep("No comments found. Skipping.")
         exit()
 
     submission = check_done(submission)  # double-checking
+    if submission is None:
+        raise RuntimeError("The selected Reddit post has already been rendered.")
 
     upvotes = submission.score
     ratio = submission.upvote_ratio * 100

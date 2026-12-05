@@ -24,6 +24,7 @@ from utils.thumbnail import create_thumbnail
 from utils.videos import save_data
 
 console = Console()
+VIDEO_ENCODER = os.environ.get("RVM_VIDEO_ENCODER", "h264_nvenc")
 
 
 class ProgressFfmpeg(threading.Thread):
@@ -93,7 +94,7 @@ def prepare_background(reddit_id: str, W: int, H: int) -> str:
             output_path,
             an=None,
             **{
-                "c:v": "h264_nvenc",
+                "c:v": VIDEO_ENCODER,
                 "b:v": "20M",
                 "b:a": "192k",
                 "threads": multiprocessing.cpu_count(),
@@ -201,8 +202,8 @@ def make_final_video(
     length: int,
     reddit_obj: dict,
     background_config: Dict[str, Tuple],
-):
-    """Gathers audio clips, gathers all screenshots, stitches them together and saves the final video to assets/temp
+) -> Path:
+    """Gathers audio clips, gathers all screenshots, stitches them together and returns the final video path.
     Args:
         number_of_clips (int): Index to end at when going through the screenshots'
         length (int): Length of the video
@@ -438,7 +439,7 @@ def make_final_video(
                 path,
                 f="mp4",
                 **{
-                    "c:v": "h264_nvenc",
+                    "c:v": VIDEO_ENCODER,
                     "b:v": "20M",
                     "b:a": "192k",
                     "threads": multiprocessing.cpu_count(),
@@ -452,6 +453,7 @@ def make_final_video(
         except ffmpeg.Error as e:
             print(e.stderr.decode("utf8"))
             exit(1)
+    final_path = Path(path)
     old_percentage = pbar.n
     pbar.update(100 - old_percentage)
     if allowOnlyTTSFolder:
@@ -468,7 +470,7 @@ def make_final_video(
                     path,
                     f="mp4",
                     **{
-                        "c:v": "h264_nvenc",
+                        "c:v": VIDEO_ENCODER,
                         "b:v": "20M",
                         "b:a": "192k",
                         "threads": multiprocessing.cpu_count(),
@@ -486,8 +488,9 @@ def make_final_video(
         old_percentage = pbar.n
         pbar.update(100 - old_percentage)
     pbar.close()
-    save_data(subreddit, filename + ".mp4", title, idx, background_config["video"][2])
+    save_data(subreddit, final_path.name, title, idx, background_config["video"][2])
     print_step("Removing temporary files 🗑")
     cleanups = cleanup(reddit_id)
     print_substep(f"Removed {cleanups} temporary files 🗑")
     print_step("Done! 🎉 The video is in the results folder 📁")
+    return final_path

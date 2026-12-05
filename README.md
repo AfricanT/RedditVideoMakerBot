@@ -140,3 +140,47 @@ Cyteon (cyteon) - https://github.com/cyteon
 
 ## LICENSE
 [Roboto Fonts](https://fonts.google.com/specimen/Roboto/about) are licensed under [Apache License V2](https://www.apache.org/licenses/LICENSE-2.0)
+
+### Schedule reviewed videos on YouTube
+
+Run `publish.py` on an always-on host with persistent storage for the queue and
+the rendered files. Queue only videos you have reviewed and have permission to
+publish. Each video needs a future release time with a time-zone offset.
+
+Enable YouTube Data API v3 in your Google Cloud project and create a Desktop app
+OAuth client. On a computer with a browser, install the publishing dependencies
+and authorize the channel you intend to use. Keep both JSON files outside the
+repository and transfer the token securely to the host.
+
+```sh
+python -m pip install google-api-python-client google-auth-oauthlib
+python publish.py authorize --client-secrets /secure/client.json --token /secure/youtube.json
+```
+
+Use five release slots per day initially. For example, use 9 a.m., noon, 3 p.m.,
+6 p.m., and 9 p.m. in your audience's time zone. Replace the example timestamp with
+a future slot and the applicable UTC offset.
+
+```sh
+python publish.py --db /persistent/publish.db add results/example/story.mp4 \
+  --title "An example story" --made-for-kids no --publish-at 2027-01-02T09:00:00-06:00
+python publish.py --db /persistent/publish.db run
+python publish.py --db /persistent/publish.db list
+```
+
+The default run previews the next eligible job. After checking it, run the
+following command every 15 minutes from your host's scheduler. Each invocation
+uploads at most one video. YouTube stores it privately and releases it at the
+queued time. Jobs become eligible two days before their release and stop being
+eligible 15 minutes before release.
+
+```sh
+python publish.py --db /persistent/publish.db run --upload --token /secure/youtube.json
+```
+
+If a job stays in `uploading`, check YouTube Studio. Use
+`resolve JOB_ID --video-id VIDEO_ID` to record an upload you find there. Use
+`resolve JOB_ID --requeue` only after confirming YouTube has no upload for that
+job. Both commands use the same `--db` option as `run`.
+
+For CPU-only rendering, set `RVM_VIDEO_ENCODER=libx264` when running the generator.

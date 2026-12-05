@@ -29,9 +29,12 @@ def get_subreddit_undone(submissions: list, subreddit, times_checked=0, similari
     # Second try of getting a valid Submission
     if times_checked and settings.config["ai"]["ai_similarity_enabled"]:
         print("Sorting based on similarity for a different date filter and thread limit..")
-        submissions = sort_by_similarity(
-            submissions, keywords=settings.config["ai"]["ai_similarity_enabled"]
-        )
+        submissions = list(submissions)
+        keywords = settings.config["ai"]["ai_similarity_keywords"].split(",")
+        if submissions:
+            submissions, similarity_scores = sort_by_similarity(
+                submissions, [keyword.strip() for keyword in keywords]
+            )
 
     # recursively checks if the top submission in the list was already done.
     if not exists("./video_creation/data/videos.json"):
@@ -92,17 +95,18 @@ def get_subreddit_undone(submissions: list, subreddit, times_checked=0, similari
         "year",
         "all",
     ]  # set doesn't have __getitem__
-    index = times_checked + 1
+    index = times_checked
     if index == len(VALID_TIME_FILTERS):
-        print("All submissions have been done.")
+        return (None, 0) if similarity_scores is not None else None
 
     return get_subreddit_undone(
         subreddit.top(
             time_filter=VALID_TIME_FILTERS[index],
-            limit=(50 if int(index) == 0 else index + 1 * 50),
+            limit=50 + index,
         ),
         subreddit,
-        times_checked=index,
+        times_checked=index + 1,
+        similarity_scores=similarity_scores,
     )  # all the videos in hot have already been done
 
 
