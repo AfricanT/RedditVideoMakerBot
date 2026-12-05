@@ -145,7 +145,10 @@ Cyteon (cyteon) - https://github.com/cyteon
 
 Run `publish.py` on an always-on host with persistent storage for the queue and
 the rendered files. Queue only videos you have reviewed and have permission to
-publish. Each video needs a future release time with a time-zone offset.
+publish. The worker accepts square or vertical MP4s up to three minutes. It
+uses FFmpeg's `ffprobe` to check the file when queued and again before upload.
+Install FFmpeg and confirm `ffprobe -version` works in your terminal. Each
+video needs a future release time with a time-zone offset.
 
 Enable YouTube Data API v3 in your Google Cloud project and create a Desktop app
 OAuth client. On a computer with a browser, install the publishing dependencies

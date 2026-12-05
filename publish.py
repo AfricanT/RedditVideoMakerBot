@@ -2,10 +2,14 @@
 
 import argparse
 import hashlib
+import json
+import math
 import os
 import sqlite3
+import subprocess
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
+from fractions import Fraction
 from pathlib import Path
 
 
@@ -43,10 +47,52 @@ def sha256(path):
     return digest.hexdigest()
 
 
+def require_short(path):
+    try:
+        result = subprocess.run(
+            [
+                "ffprobe", "-v", "error", "-select_streams", "V:0",
+                "-show_entries",
+                "stream=width,height,sample_aspect_ratio:stream_side_data=rotation:format=duration",
+                "-of", "json", str(path),
+            ],
+            capture_output=True, text=True, check=True, timeout=30,
+        )
+        info = json.loads(result.stdout)
+        stream = info["streams"][0]
+        width, height = stream["width"], stream["height"]
+        duration = float(info["format"]["duration"])
+        ratio = stream.get("sample_aspect_ratio")
+        aspect = Fraction(width, height)
+        if ratio not in (None, "N/A", "0:1"):
+            aspect *= Fraction(ratio.replace(":", "/"))
+        rotation = next(
+            (int(item["rotation"]) for item in stream.get("side_data_list", [])
+             if "rotation" in item),
+            0,
+        )
+        if rotation % 180 == 90:
+            aspect = 1 / aspect
+        if width <= 0 or height <= 0 or aspect <= 0 or not math.isfinite(duration) or duration <= 0:
+            raise ValueError("Invalid video metadata")
+    except FileNotFoundError:
+        raise SystemExit("Install FFmpeg and reopen the terminal so ffprobe is available.") from None
+    except (OSError, subprocess.SubprocessError, KeyError, IndexError, TypeError, ValueError,
+            ZeroDivisionError):
+        raise SystemExit("Could not read the MP4 dimensions or duration with ffprobe.") from None
+
+    if aspect > 1 or duration > 180:
+        raise SystemExit(
+            f"YouTube Shorts only: use a square or vertical MP4 up to 3 minutes "
+            f"(found {width}×{height}, rotation {rotation}°, {duration:.1f} seconds)."
+        )
+
+
 def enqueue(db, args):
     path = args.file.resolve()
     if not path.is_file() or path.suffix.lower() != ".mp4" or not path.stat().st_size:
         raise SystemExit("Choose a nonempty MP4 file.")
+    require_short(path)
     if not args.title.strip() or len(args.title) > 100 or len(args.description.encode()) > 5000:
         raise SystemExit("Use a title of 1–100 characters and a description of up to 5,000 bytes.")
     if args.publish_at <= datetime.now(timezone.utc).isoformat(timespec="seconds"):
@@ -81,6 +127,7 @@ def upload_next(db, args):
     path = Path(job["path"])
     if not path.is_file() or sha256(path) != job["digest"]:
         raise SystemExit(f"Job {job['id']} no longer matches the queued MP4.")
+    require_short(path)
     if not args.upload:
         print(f"Dry run. Would upload job {job['id']} for {job['publish_at']}.")
         return
