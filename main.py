@@ -1,12 +1,16 @@
 #!/usr/bin/env python
 import math
+import os
 import sys
 from os import name
 from pathlib import Path
 from subprocess import Popen
 from typing import Dict, NoReturn
 
+from dotenv import load_dotenv
 from prawcore import ResponseException
+
+from autopublish import enabled_targets, process, queue_render
 
 from reddit.subreddit import get_subreddit_threads
 from utils import settings
@@ -14,7 +18,6 @@ from utils.cleanup import cleanup
 from utils.console import print_markdown, print_step, print_substep
 from utils.ffmpeg_install import ffmpeg_install
 from utils.id import extract_id
-from utils.version import checkversion
 from video_creation.background import (
     chop_background,
     download_background_audio,
@@ -40,7 +43,7 @@ print(
 print_markdown(
     "### Thanks for using this tool! Feel free to contribute to this project on GitHub! If you have any questions, feel free to join my Discord server or submit a GitHub issue. You can find solutions to many common problems in the documentation: https://reddit-video-maker-bot.netlify.app/"
 )
-checkversion(__VERSION__)
+
 
 reddit_id: str
 reddit_object: Dict[str, str | list]
@@ -61,7 +64,13 @@ def main(POST_ID=None) -> Path:
     download_background_video(bg_config["video"])
     download_background_audio(bg_config["audio"])
     chop_background(bg_config, length, reddit_object)
-    return make_final_video(number_of_comments, length, reddit_object, bg_config)
+    path = make_final_video(number_of_comments, length, reddit_object, bg_config)
+    targets = enabled_targets()
+    if targets:
+        digest = queue_render(path, reddit_object, bg_config, targets)
+        if process(targets, digest=digest) == 1:
+            raise RuntimeError("Check the upload queue with python autopublish.py list.")
+    return path
 
 
 def run_many(times) -> None:
@@ -83,6 +92,7 @@ def shutdown() -> NoReturn:
 
 
 if __name__ == "__main__":
+    load_dotenv(".env", interpolate=False)
     if sys.version_info.major != 3 or sys.version_info.minor not in [10, 11, 12]:
         print(
             "Hey! Congratulations, you've made it so far (which is pretty rare with no Python 3.10). Unfortunately, this program only works on Python 3.10. Please install Python 3.10 and try again."
@@ -105,7 +115,11 @@ if __name__ == "__main__":
         )
         sys.exit()
     try:
-        if config["reddit"]["thread"]["post_id"]:
+        if os.getenv("RVM_SINGLE_RENDER") == "1":
+            if config["reddit"]["thread"]["post_id"]:
+                raise ValueError("Clear reddit.thread.post_id to select new threads on schedule.")
+            main()
+        elif config["reddit"]["thread"]["post_id"]:
             for index, post_id in enumerate(config["reddit"]["thread"]["post_id"].split("+")):
                 index += 1
                 print_step(
@@ -131,6 +145,6 @@ if __name__ == "__main__":
             f"Sorry, something went wrong with this version! Try again, and feel free to report this issue at GitHub or the Discord community.\n"
             f"Version: {__VERSION__} \n"
             f"Error: {err} \n"
-            f'Config: {config["settings"]}'
+            ""
         )
         raise err

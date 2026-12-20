@@ -1,20 +1,14 @@
-import os
+import re
 import shutil
-from os.path import exists
+from pathlib import Path
 
 
-def _listdir(d):  # listdir with full path
-    return [os.path.join(d, f) for f in os.listdir(d)]
-
-
-def cleanup(reddit_id) -> int:
-    """Deletes all temporary assets in assets/temp
-
-    Returns:
-        int: How many files were deleted
-    """
-    directory = f"../assets/temp/{reddit_id}/"
-    if exists(directory):
-        shutil.rmtree(directory)
-
-        return 1
+def cleanup(reddit_id: str) -> int:
+    """Remove only the current render's temporary folder."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", reddit_id):
+        raise ValueError("Invalid render ID")
+    directory = Path("assets/temp") / reddit_id
+    if not directory.is_dir():
+        return 0
+    shutil.rmtree(directory)
+    return 1

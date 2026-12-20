@@ -27,8 +27,7 @@ The only original thing being done is the editing and gathering of all materials
 
 ## Disclaimers 🚨
 
-- **At the moment**, this repository won't attempt to upload this content through this bot. It will give you a file that
-  you will then have to upload manually. This is for the sake of avoiding any sort of community guideline issues.
+- Uploading is optional. See the publishing setup below to connect YouTube and TikTok.
 
 ## Requirements
 
@@ -187,3 +186,36 @@ If a job stays in `uploading`, check YouTube Studio. Use
 job. Both commands use the same `--db` option as `run`.
 
 For CPU-only rendering, set `RVM_VIDEO_ENCODER=libx264` when running the generator.
+
+### Automatically send five videos each day
+
+Install the normal rendering dependencies, complete the Reddit configuration, and
+run from the project directory on an always-on host. Clear `reddit.thread.post_id`
+in `config.toml` so each scheduled render can select a new AskReddit thread.
+
+Copy `.env.example` to `.env` and enable `YOUTUBE_UPLOAD=1` and
+`TIKTOK_UPLOAD=1`. Connect your TikTok channel in Buffer, then set
+`BUFFER_API_KEY`, `BUFFER_ORGANIZATION_ID`, and `BUFFER_TIKTOK_CHANNEL_ID`.
+Give the key permission to read channels and posts, write posts, and upload assets.
+Authorize YouTube with a Desktop OAuth client JSON and enable the YouTube Data API.
+
+```sh
+python -m pip install -r requirements-upload.txt
+python youtube_upload.py authorize /secure/client.json
+python autopublish.py check
+python daily.py --dry-run --timezone America/Chicago
+python daily.py --timezone America/Chicago
+```
+
+The scheduler defaults to 9 a.m., noon, 3 p.m., 6 p.m., and 9 p.m. in the
+selected time zone. Each slot starts one render, so publishing follows rendering
+and platform processing. Keep `results/` and the renderer history on persistent
+storage. YouTube defaults to private. Buffer submits TikTok posts for automatic
+publishing. Use `python autopublish.py list` to see provider receipts, processing
+status, and jobs that need review before retrying.
+
+To test one existing clip after connecting both accounts, run
+`python autopublish.py upload /path/to/test.mp4 --wait 120`. That command sends
+the clip to both destinations. For a local test with no account credentials,
+run `python -m unittest discover -s tests -v` with the project dependencies and
+FFmpeg installed.

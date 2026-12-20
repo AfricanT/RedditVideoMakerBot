@@ -4,13 +4,11 @@ import re
 import tempfile
 import textwrap
 import threading
-import time
 from os.path import exists  # Needs to be imported specifically
 from pathlib import Path
 from typing import Dict, Final, Tuple
 
 import ffmpeg
-import translators
 from PIL import Image, ImageDraw, ImageFont
 from rich.console import Console
 from rich.progress import track
@@ -41,7 +39,7 @@ class ProgressFfmpeg(threading.Thread):
             if latest_progress is not None:
                 completed_percent = latest_progress / self.vid_duration_seconds
                 self.progress_update_callback(completed_percent)
-            time.sleep(1)
+            self.stop_event.wait(1)
 
     def get_latest_ms_progress(self):
         lines = self.output_file.readlines()
@@ -66,6 +64,9 @@ class ProgressFfmpeg(threading.Thread):
 
     def __exit__(self, *args, **kwargs):
         self.stop()
+        self.join()
+        self.output_file.close()
+        Path(self.output_file.name).unlink(missing_ok=True)
 
 
 def name_normalize(name: str) -> str:
@@ -78,6 +79,8 @@ def name_normalize(name: str) -> str:
 
     lang = settings.config["reddit"]["thread"]["post_lang"]
     if lang:
+        import translators
+
         print_substep("Translating filename...")
         translated_name = translators.translate_text(name, translator="google", to_language=lang)
         return translated_name
@@ -359,7 +362,10 @@ def make_final_video(
     idx = extract_id(reddit_obj)
     title_thumb = reddit_obj["thread_title"]
 
-    filename = f"{name_normalize(title)[:251]}"
+    # Keep the Reddit ID even for long Unicode titles and duplicate questions.
+    stem = re.sub(r"[^\w\s-]", "", name_normalize(title))
+    stem = " ".join(stem.split()).encode("utf-8")[:180].decode("utf-8", "ignore").strip()
+    filename = f"{stem or 'Reddit'}-{idx}.mp4"
     subreddit = settings.config["reddit"]["thread"]["subreddit"]
 
     if not exists(f"./results/{subreddit}"):
@@ -429,9 +435,6 @@ def make_final_video(
     defaultPath = f"results/{subreddit}"
     with ProgressFfmpeg(length, on_update_example) as progress:
         path = defaultPath + f"/{filename}"
-        path = (
-            path[:251] + ".mp4"
-        )  # Prevent a error by limiting the path length, do not change this.
         try:
             ffmpeg.output(
                 background_clip,
@@ -458,9 +461,6 @@ def make_final_video(
     pbar.update(100 - old_percentage)
     if allowOnlyTTSFolder:
         path = defaultPath + f"/OnlyTTS/{filename}"
-        path = (
-            path[:251] + ".mp4"
-        )  # Prevent a error by limiting the path length, do not change this.
         print_step("Rendering the Only TTS Video 🎥")
         with ProgressFfmpeg(length, on_update_example) as progress:
             try:

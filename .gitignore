@@ -246,3 +246,11 @@ video_creation/data/envvars.txt
 
 config.toml
 *.exe
+
+# Local publishing credentials and queue data
+.env
+.youtube-token.json
+youtube-client-secrets.json
+client_secret*.json
+*.sqlite3*
+outbox/

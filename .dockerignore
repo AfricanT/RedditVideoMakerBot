@@ -1,2 +1,10 @@
 Dockerfile
 results
+.git
+.env
+config.toml
+.youtube-token.json
+youtube-client-secrets.json
+client_secret*.json
+*.sqlite3*
+outbox/
