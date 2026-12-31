@@ -49,6 +49,10 @@ def database():
     with closing(sqlite3.connect(DATABASE, timeout=15)) as db:
         db.row_factory = sqlite3.Row
         db.execute(SCHEMA)
+        db.execute("""CREATE TABLE IF NOT EXISTS approvals (
+            delivery_id INTEGER PRIMARY KEY REFERENCES deliveries(id),
+            destination TEXT NOT NULL, approved_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )""")
         yield db
 
 
@@ -61,7 +65,7 @@ def validate_video(path):
         raise ValueError(str(exc)) from None
 
 
-def queue_video(path, title, description, targets, source=None):
+def queue_video(path, title, description, targets, source=None, *, hold=None):
     """Atomically record every requested destination before starting network I/O."""
     path = Path(path).resolve()
     validate_video(path)
@@ -70,21 +74,32 @@ def queue_video(path, title, description, targets, source=None):
     title = " ".join(title.split()).strip()
     if not title:
         raise ValueError("Enter a title for the video.")
+    explicit_hold = hold is True
+    if hold is None:
+        hold = os.getenv("PUBLISH_REVIEW") == "1"
+    state = "held" if hold else "queued"
     with database() as db, db:
         for name in targets:
             db.execute(
-                """INSERT INTO deliveries(platform,source,digest,path,title,description)
-                   VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING""",
-                (name, source, digest, str(path), title, description),
+                """INSERT INTO deliveries(platform,source,digest,path,title,description,state)
+                   VALUES (?,?,?,?,?,?,?) ON CONFLICT DO NOTHING""",
+                (name, source, digest, str(path), title, description, state),
             )
             row = db.execute(
-                """SELECT id, state, digest, path FROM deliveries
+                """SELECT id, state, digest, path, attempts FROM deliveries
                    WHERE platform=? AND (source=? OR digest=?) ORDER BY id LIMIT 1""",
                 (name, source, digest),
             ).fetchone()
-            if row["digest"] == digest and row["state"] == "queued" and not Path(row["path"]).exists():
+            if row["digest"] != digest:
+                raise ValueError(f"{name} already has a different render for source {source}.")
+            if explicit_hold and row["state"] != "held":
+                if row["state"] != "queued" or row["attempts"] != 0:
+                    raise ValueError(f"{name} job {row['id']} already entered delivery ({row['state']}).")
+                db.execute("UPDATE deliveries SET state='held' WHERE id=?", (row["id"],))
+                db.execute("DELETE FROM approvals WHERE delivery_id=?", (row["id"],))
+            if row["state"] in {"held", "queued"} and not Path(row["path"]).exists():
                 db.execute("UPDATE deliveries SET path=? WHERE id=?", (str(path), row["id"]))
-            print(f"{name} job {row['id']} · {row['state']} · {path.name}")
+            print(f"{name} job {row['id']} · {'held' if explicit_hold else row['state']} · {path.name}")
     return digest
 
 
@@ -113,6 +128,11 @@ def _error(exc):
 
 
 def _send(db, job, client):
+    approval = db.execute("SELECT destination FROM approvals WHERE delivery_id=?",
+                          (job["id"],)).fetchone()
+    if approval and approval["destination"] != client.destination_key:
+        _record(db, job, "held", "Destination or visibility changed. Review this delivery again.")
+        return
     path = Path(job["path"])
     try:
         validate_video(path)
@@ -173,15 +193,20 @@ def _jobs(db, targets, digest=None):
     ]
 
 
-def process(targets, *, clients=None, wait=0, digest=None):
+def process(targets, *, clients=None, wait=0, digest=None, limit=None):
     """Drain once, then poll receipts only. A pending receipt never triggers another upload."""
     with database() as db, FileLock(str(DATABASE) + ".lock", timeout=0):
         jobs = _jobs(db, targets, digest)
-        active = {j["platform"] for j in jobs if j["state"] in {"queued", "processing"}}
+        active_states = {"processing"} if limit == 0 else {"queued", "processing"}
+        active = {j["platform"] for j in jobs if j["state"] in active_states}
         ready = check_accounts([p for p in targets if p in active], clients)
+        sent = dict.fromkeys(targets, 0)
         for job in jobs:
             if job["state"] == "queued" and job["platform"] in ready:
-                _send(db, job, ready[job["platform"]])
+                platform = job["platform"]
+                if limit is None or sent[platform] < limit:
+                    _send(db, job, ready[platform])
+                    sent[platform] += 1
 
         deadline = time.monotonic() + wait
         while True:
@@ -198,7 +223,7 @@ def process(targets, *, clients=None, wait=0, digest=None):
 
         if any(j["state"] in {"failed", "review", "queued"} for j in jobs):
             return 1
-        return 2 if any(j["state"] == "processing" for j in jobs) else 0
+        return 2 if any(j["state"] in {"held", "processing"} for j in jobs) else 0
 
 
 def resolve(target, identifier, remote_id):
@@ -229,6 +254,10 @@ def cli(argv=None):
     add.add_argument("--title")
     add.add_argument("--description", default="")
     pending = commands.add_parser("pending", help="Retry queued uploads and check processing")
+    pace = pending.add_mutually_exclusive_group()
+    pace.add_argument("--limit", type=int, help="Maximum new submissions per destination")
+    pace.add_argument("--poll-only", dest="limit", action="store_const", const=0,
+                      help="Check receipts without submitting queued files")
     for sub in (add, pending):
         sub.add_argument("--wait", type=int, default=0, help="Seconds to wait for processing")
     retry = commands.add_parser("retry", help="Requeue after checking the provider for duplicates")
@@ -237,6 +266,8 @@ def cli(argv=None):
     reconcile.add_argument("source")
     reconcile.add_argument("remote_id")
     args = parser.parse_args(argv)
+    if getattr(args, "limit", None) is not None and args.limit < 0:
+        parser.error("--limit must be zero or positive.")
     targets = tuple(PROVIDERS) if args.to == "both" else (args.to,)
     try:
         if args.command == "check":
@@ -253,7 +284,7 @@ def cli(argv=None):
         digest = None
         if args.command == "upload":
             digest = queue_video(args.file, args.title or args.file.stem, args.description, targets)
-        return process(targets, wait=args.wait, digest=digest)
+        return process(targets, wait=args.wait, digest=digest, limit=getattr(args, "limit", None))
     except Timeout:
         print("Another worker is already processing the queue.", file=sys.stderr)
     except (ValueError, OSError, sqlite3.Error) as exc:

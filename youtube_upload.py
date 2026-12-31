@@ -81,6 +81,15 @@ def _check_response(response, *, definitive=False):
     raise RuntimeError(message)
 
 
+def video_snippet(title, description):
+    clean = str.maketrans("", "", "<>")
+    return {
+        "title": " ".join(title.translate(clean).split())[:100].strip(),
+        "description": description.translate(clean)[:5000],
+        "categoryId": "22",
+    }
+
+
 class YouTubeUploader:
     def __init__(self, *, session=None, base_url=GOOGLE_API, privacy=None, chunk_size=8 * 1024**2):
         self.privacy = privacy or os.getenv("YOUTUBE_PRIVACY", "private")
@@ -107,22 +116,19 @@ class YouTubeUploader:
         if not channels:
             raise RuntimeError("The authorized Google account has no YouTube channel.")
         channel = channels[0]
+        self.destination_key = f"youtube/{channel['id']}/{self.privacy}"
         return f"{channel['snippet']['title']} ({channel['id']}) · {self.privacy}"
 
     def upload(self, path: Path, title: str, description: str, before_publish: Callable[[], None]) -> str:
-        clean = str.maketrans("", "", "<>")
-        title = " ".join(title.translate(clean).split())[:100].strip()
+        snippet = video_snippet(title, description)
         size = path.stat().st_size
-        if not title or not size:
+        if not snippet["title"] or not size:
             raise ValueError("YouTube requires a title and a nonempty video.")
         response = self.session.post(
             f"{self.base_url}/upload/youtube/v3/videos",
             params={"uploadType": "resumable", "part": "snippet,status"},
             json={
-                "snippet": {
-                    "title": title, "description": description.translate(clean)[:5000],
-                    "categoryId": "22",
-                },
+                "snippet": snippet,
                 "status": {"privacyStatus": self.privacy},
             },
             headers={"X-Upload-Content-Type": "video/mp4", "X-Upload-Content-Length": str(size)},

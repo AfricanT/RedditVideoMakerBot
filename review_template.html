@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light"><title>Review · $title</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f1e9;color:#212e29;font:16px/1.55 system-ui,sans-serif}
+main{max-width:1000px;margin:auto;padding:30px clamp(18px,5vw,60px) 45px}header{padding-bottom:13px;border-bottom:1px solid #a9aaa0}
+h1,h2{font-family:Georgia,serif}h1{margin:.4em 0;line-height:1.12;font-size:clamp(27px,5vw,46px)}h2{font-size:21px;margin:0}
+.layout{display:grid;grid-template-columns:minmax(190px, .85fr) minmax(240px,1.2fr);gap:clamp(20px,5vw,60px);align-items:start;margin-top:25px}
+video{width:100%;aspect-ratio:9/16;object-fit:contain;background:#151d1a;border-radius:6px}dl{margin:8px 0 0}dd{margin:1px 0 8px;white-space:pre-wrap;overflow-wrap:anywhere}
+dt,summary{font-size:.8rem;font-weight:650;color:#4b5c52}section{border-bottom:1px solid #c8c7bb;padding:0 0 14px;margin-bottom:18px}p{margin:.5em 0}
+code{overflow-wrap:anywhere}details{padding:12px 0}a{color:#00624e}a:focus-visible,summary:focus-visible,video:focus-visible{outline:3px solid #00624e;outline-offset:3px}
+@media(max-width:620px){.layout{grid-template-columns:1fr}video{max-height:65vh}main{padding-top:14px}}
+</style></head><body><main><header><p>Video review</p><h1>$title</h1></header>
+<div class="layout"><div><video controls playsinline preload="metadata" src="$video"></video>
+<p><a href="$video" download>Download this MP4</a></p></div><div>$cards
+<details><summary>Source and video fingerprint</summary><p>Source ID <code>$source</code></p><code>$digest</code></details></div></div>
+</main></body></html>

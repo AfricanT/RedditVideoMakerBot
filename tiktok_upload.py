@@ -13,6 +13,12 @@ class Rejected(Exception):
     """Buffer definitively rejected the request without creating a post."""
 
 
+def caption_text(title, description):
+    # TikTok limits video captions to 2,200 UTF-16 code units.
+    caption = f"{title}\n\n{description}".strip()
+    return caption.encode("utf-16-le")[:4400].decode("utf-16-le", errors="ignore")
+
+
 class TikTokUploader:
     def __init__(
         self,
@@ -74,7 +80,8 @@ class TikTokUploader:
             if channel["id"] == self.channel and channel["service"] == "tiktok":
                 if channel["isDisconnected"] or channel["isLocked"]:
                     raise ValueError("Reconnect or unlock the selected TikTok channel in Buffer.")
-                return channel["name"]
+                self.destination_key = f"tiktok/{self.organization}/{self.channel}"
+                return f"{channel['name']} ({self.channel}) · audience set by TikTok/Buffer"
         raise ValueError("The selected Buffer organization has no matching TikTok channel.")
 
     def _upload_asset(self, path: Path) -> str:
@@ -122,14 +129,11 @@ class TikTokUploader:
         self, path: Path, title: str, description: str, before_publish: Callable[[], None]
     ) -> str:
         asset_id = self._upload_asset(Path(path))
-        # TikTok limits video captions to 2,200 UTF-16 code units.
-        caption = f"{title}\n\n{description}".strip()
-        caption = caption.encode("utf-16-le")[:4400].decode("utf-16-le", errors="ignore")
         fields = {
             "channelId": self.channel,
             "mode": "shareNow",
             "schedulingType": "automatic",
-            "text": caption,
+            "text": caption_text(title, description),
             "assets": [{"video": {"id": asset_id}}],
             "metadata": {"tiktok": {"isAiGenerated": True}},
         }

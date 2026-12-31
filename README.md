@@ -189,6 +189,8 @@ For CPU-only rendering, set `RVM_VIDEO_ENCODER=libx264` when running the generat
 
 ### Automatically send five videos each day
 
+To watch and approve the first clip before submission, follow the [human review guide](HUMAN-REVIEW.md).
+
 Install the normal rendering dependencies, complete the Reddit configuration, and
 run from the project directory on an always-on host. Clear `reddit.thread.post_id`
 in `config.toml` so each scheduled render can select a new AskReddit thread.
